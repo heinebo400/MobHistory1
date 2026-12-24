@@ -18,6 +18,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.Locale;
 
 public class VantaActivity extends Module {
@@ -55,6 +57,15 @@ public class VantaActivity extends Module {
         .build()
     );
 
+    private final Setting<Integer> anomalyMobThreshold = sgGeneral.add(new IntSetting.Builder()
+        .name("chunk-mob-anomaly-threshold")
+        .description("Flags loaded chunks with at least this many mobs. This is an activity anomaly, not proof of a player.")
+        .defaultValue(5)
+        .range(2, 30)
+        .sliderRange(2, 15)
+        .build()
+    );
+
     private final Setting<Boolean> autoRtp = sgGeneral.add(new BoolSetting.Builder()
         .name("auto-rtp")
         .description("Periodically sends RTP until another player is present in a nearby client-loaded chunk.")
@@ -80,13 +91,14 @@ public class VantaActivity extends Module {
 
     private final List<String> hudLines = new ArrayList<>();
     private final Set<String> flaggedChunks = new LinkedHashSet<>();
+    private final Map<String, Integer> mobCountsByChunk = new HashMap<>();
     private int rtpTicks;
     private boolean rtpPausedByFlag;
     private int nearbyMobCount;
     private int tickDelay;
 
     public VantaActivity() {
-        super(VantaAddon.CATEGORY, "vanta-activity", "Lists loaded mobs and flags chunks containing other loaded players. Unloaded chunks cannot be checked.");
+        super(VantaAddon.CATEGORY, "vanta-activity", "Analyzes loaded mob activity by chunk and flags chunks containing loaded players. Mob anomalies are not proof of players.");
     }
 
     @Override
@@ -95,6 +107,7 @@ public class VantaActivity extends Module {
         nearbyMobCount = 0;
         hudLines.clear();
         flaggedChunks.clear();
+        mobCountsByChunk.clear();
         rtpTicks = 0;
         rtpPausedByFlag = false;
     }
@@ -105,6 +118,7 @@ public class VantaActivity extends Module {
             nearbyMobCount = 0;
             hudLines.clear();
             flaggedChunks.clear();
+            mobCountsByChunk.clear();
             rtpTicks = 0;
             return;
         }
@@ -116,6 +130,7 @@ public class VantaActivity extends Module {
         double radiusSquared = radius * radius;
         List<MobEntry> found = new ArrayList<>();
         flaggedChunks.clear();
+        mobCountsByChunk.clear();
 
         // Use the world's player list for player flags rather than the render-entity iterator.
         for (Player player : mc.level.players()) {
@@ -134,6 +149,11 @@ public class VantaActivity extends Module {
             double distanceSquared = mc.player.distanceToSqr(mob);
             if (distanceSquared > radiusSquared) continue;
 
+            int mobChunkX = mob.blockPosition().getX() >> 4;
+            int mobChunkZ = mob.blockPosition().getZ() >> 4;
+            String mobChunkKey = mobChunkX + ", " + mobChunkZ;
+            mobCountsByChunk.merge(mobChunkKey, 1, Integer::sum);
+
             found.add(new MobEntry(
                 BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString(),
                 mob.getId(),
@@ -150,6 +170,20 @@ public class VantaActivity extends Module {
         hudLines.clear();
 
         hudLines.add("Loaded mobs: " + nearbyMobCount + " | Range: " + rangeChunks.get() + " chunks");
+
+        List<String> anomalyChunks = new ArrayList<>();
+        for (Map.Entry<String, Integer> entry : mobCountsByChunk.entrySet()) {
+            if (entry.getValue() >= anomalyMobThreshold.get()) {
+                anomalyChunks.add(entry.getKey() + " (" + entry.getValue() + " mobs)");
+            }
+        }
+        anomalyChunks.sort(String::compareTo);
+        if (anomalyChunks.isEmpty()) {
+            hudLines.add("Mob anomalies: none");
+        } else {
+            hudLines.add("Mob anomalies: " + String.join("; ", anomalyChunks));
+        }
+
         if (flaggedChunks.isEmpty()) {
             hudLines.add("Player flags: none in loaded chunks");
         } else {
@@ -172,7 +206,7 @@ public class VantaActivity extends Module {
         if (found.isEmpty()) hudLines.add("No loaded mobs in range.");
 
         // A flag means another player entity is actually present in a loaded client chunk.
-        if (!flaggedChunks.isEmpty()) {
+        if (!flaggedChunks.isEmpty() || !anomalyChunks.isEmpty()) {
             rtpPausedByFlag = true;
             rtpTicks = 0;
         } else {
@@ -192,7 +226,9 @@ public class VantaActivity extends Module {
 
         if (autoRtp.get()) {
             if (rtpPausedByFlag) {
-                hudLines.add("RTP: PAUSED (player chunk flagged)");
+                hudLines.add(flaggedChunks.isEmpty()
+                ? "RTP: PAUSED (mob activity anomaly)"
+                : "RTP: PAUSED (player chunk flagged)");
             } else {
                 int remainingSeconds = Math.max(0, (rtpInterval.get() * 20 - rtpTicks + 19) / 20);
                 int minutes = remainingSeconds / 60;
