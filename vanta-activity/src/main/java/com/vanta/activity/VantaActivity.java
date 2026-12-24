@@ -1,6 +1,9 @@
 package com.vanta.activity;
 
 import meteordevelopment.meteorclient.events.world.TickEvent;
+import meteordevelopment.meteorclient.events.render.Render3DEvent;
+import meteordevelopment.meteorclient.renderer.ShapeMode;
+import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.settings.BoolSetting;
 import meteordevelopment.meteorclient.settings.IntSetting;
 import meteordevelopment.meteorclient.settings.Setting;
@@ -63,6 +66,13 @@ public class VantaActivity extends Module {
         .defaultValue(5)
         .range(2, 30)
         .sliderRange(2, 15)
+        .build()
+    );
+
+    private final Setting<Boolean> renderAnomalyChunks = sgGeneral.add(new BoolSetting.Builder()
+        .name("render-flagged-chunks")
+        .description("Draws a filled, outlined vertical column over each loaded chunk that meets the mob anomaly threshold.")
+        .defaultValue(true)
         .build()
     );
 
@@ -237,6 +247,41 @@ public class VantaActivity extends Module {
                 int seconds = remainingSeconds % 60;
                 hudLines.add(String.format(Locale.ROOT, "RTP in: %02d:%02d", minutes, seconds));
             }
+        }
+    }
+
+
+    @EventHandler
+    private void onRender3D(Render3DEvent event) {
+        if (!renderAnomalyChunks.get() || mc.level == null || mobCountsByChunk.isEmpty()) return;
+
+        Color fill = new Color(255, 145, 30, 38);
+        Color outline = new Color(255, 145, 30, 230);
+        int minY = mc.level.getMinY();
+        int maxY = mc.level.getMaxY();
+
+        for (Map.Entry<String, Integer> entry : mobCountsByChunk.entrySet()) {
+            if (entry.getValue() < anomalyMobThreshold.get()) continue;
+
+            String[] coords = entry.getKey().split(", ");
+            if (coords.length != 2) continue;
+
+            int chunkX;
+            int chunkZ;
+            try {
+                chunkX = Integer.parseInt(coords[0]);
+                chunkZ = Integer.parseInt(coords[1]);
+            } catch (NumberFormatException ignored) {
+                continue;
+            }
+
+            double x1 = chunkX * 16.0;
+            double z1 = chunkZ * 16.0;
+            event.renderer.box(
+                x1, minY, z1,
+                x1 + 16.0, maxY, z1 + 16.0,
+                fill, outline, ShapeMode.Both, 0
+            );
         }
     }
 
