@@ -12,7 +12,7 @@ import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
-import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.RenderLayers;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexRendering;
 import net.minecraft.entity.Entity;
@@ -103,11 +103,11 @@ public class MobHistoryClient implements ClientModInitializer {
         MinecraftClient client = MinecraftClient.getInstance();
         if (!outlinesVisible || client.player == null || client.world == null || flaggedChunks.isEmpty()) return;
 
-        var cameraPos = client.gameRenderer.getCamera().getPos();
+        var cameraPos = client.gameRenderer.getCamera().getCameraPos();
         var matrices = context.matrices();
-        VertexConsumer lines = context.consumers().getBuffer(RenderLayer.getLines());
+        VertexConsumer lines = context.consumers().getBuffer(RenderLayers.lines());
         int minY = client.world.getBottomY();
-        int maxY = client.world.getTopY();
+        int maxY = minY + client.world.getHeight();
 
         for (long packed : flaggedChunks) {
             ChunkPos pos = new ChunkPos(packed);
