@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "mobhistory",
+  "version": "${version}",
+  "name": "Mob History",
+  "description": "Records visible mob snapshots locally and compares them between scans.",
+  "authors": ["Local project"],
+  "environment": "client",
+  "entrypoints": { "client": ["com.example.mobhistory.MobHistoryClient"] },
+  "depends": {
+    "fabricloader": ">=0.18.4",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
