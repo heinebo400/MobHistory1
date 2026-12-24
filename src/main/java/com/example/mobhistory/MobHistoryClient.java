@@ -9,14 +9,20 @@ import com.google.gson.JsonParser;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.render.RenderLayer;
+import net.minecraft.client.render.VertexConsumer;
+import net.minecraft.client.render.VertexRendering;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.registry.Registries;
 import net.minecraft.text.Text;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.ChunkPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.shape.VoxelShapes;
 import org.lwjgl.glfw.GLFW;
 
 import java.io.IOException;
@@ -41,7 +47,9 @@ public class MobHistoryClient implements ClientModInitializer {
 
     private KeyBinding scanToggleKey;
     private KeyBinding clearFlagsKey;
+    private KeyBinding outlineToggleKey;
     private boolean scanning = false;
+    private boolean outlinesVisible = true;
     private int tickCounter = 0;
     private Map<String, MobRecord> previous = new HashMap<>();
     private final Set<Long> flaggedChunks = new HashSet<>();
@@ -52,8 +60,12 @@ public class MobHistoryClient implements ClientModInitializer {
                 "key.mobhistory.toggle_scan", GLFW.GLFW_KEY_K, KeyBinding.Category.MISC));
         clearFlagsKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.mobhistory.clear_flags", GLFW.GLFW_KEY_J, KeyBinding.Category.MISC));
+        outlineToggleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.mobhistory.toggle_outlines", GLFW.GLFW_KEY_L, KeyBinding.Category.MISC));
         previous = loadPrevious();
         loadFlaggedChunks();
+
+        WorldRenderEvents.BEFORE_DEBUG_RENDER.register(context -> renderFlaggedChunks());
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (scanToggleKey.wasPressed()) {
@@ -71,6 +83,13 @@ public class MobHistoryClient implements ClientModInitializer {
                     client.player.sendMessage(Text.literal("[Mob History] Flagged chunk list cleared (J)."), false);
                 }
             }
+            while (outlineToggleKey.wasPressed()) {
+                outlinesVisible = !outlinesVisible;
+                if (client.player != null) {
+                    client.player.sendMessage(Text.literal("[Mob History] Chunk outlines "
+                            + (outlinesVisible ? "ON" : "OFF") + " (L)."), false);
+                }
+            }
 
             if (!scanning || client.player == null || client.world == null) return;
             if (++tickCounter >= SCAN_INTERVAL_TICKS) {
@@ -78,6 +97,31 @@ public class MobHistoryClient implements ClientModInitializer {
                 scan(client);
             }
         });
+    }
+
+    private void renderFlaggedChunks() {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (!outlinesVisible || client.player == null || client.world == null || flaggedChunks.isEmpty()) return;
+
+        var cameraPos = client.gameRenderer.getCamera().getPos();
+        var matrices = client.getEntityRenderDispatcher().getRotation();
+        // Render a vertical outline for each flagged chunk, relative to the active camera.
+        var stack = client.getBufferBuilders().getEntityVertexConsumers();
+        VertexConsumer lines = stack.getBuffer(RenderLayer.getLines());
+        var matrixStack = new net.minecraft.client.util.math.MatrixStack();
+        matrixStack.multiplyPositionMatrix(client.gameRenderer.getBasicProjectionMatrix(client.options.getFov().getValue()));
+        int minY = client.world.getBottomY();
+        int maxY = client.world.getTopY();
+
+        for (long packed : flaggedChunks) {
+            ChunkPos pos = new ChunkPos(packed);
+            Box box = new Box(0, 0, 0, 16, maxY - minY, 16);
+            matrixStack.push();
+            matrixStack.translate(pos.getStartX() - cameraPos.x, minY - cameraPos.y, pos.getStartZ() - cameraPos.z);
+            VertexRendering.drawOutline(matrixStack, lines, VoxelShapes.cuboid(box), 0, 0, 0, 0xFFFFAA00, 2.0f);
+            matrixStack.pop();
+        }
+        stack.draw();
     }
 
     private void scan(MinecraftClient client) {
