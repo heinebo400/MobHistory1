@@ -117,7 +117,7 @@ public class VantaIdScanner extends Module {
         for (Map.Entry<Long, Integer> entry : countsByChunk.entrySet()) {
             if (entry.getValue() < minimumCount.get()) continue;
             int chunkX = (int) (entry.getKey() >> 32);
-            int chunkZ = (int) entry.getKey();
+            int chunkZ = (int) entry.getKey().longValue();
             double x = chunkX * 16.0;
             double z = chunkZ * 16.0;
             event.renderer.box(x, minY, z, x + 16.0, maxY, z + 16.0, fill, outline, ShapeMode.Both, 0);
