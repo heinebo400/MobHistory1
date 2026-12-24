@@ -29,7 +29,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
 
 public class MobHistoryClient implements ClientModInitializer {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -37,17 +36,47 @@ public class MobHistoryClient implements ClientModInitializer {
             .resolve("config").resolve("mob-history");
     private static final Path LATEST_FILE = DATA_DIR.resolve("latest-snapshot.json");
     private static final Path LOG_FILE = DATA_DIR.resolve("scan-history.jsonl");
+    private static final Path FLAGGED_FILE = DATA_DIR.resolve("flagged-chunks.json");
+    private static final int SCAN_INTERVAL_TICKS = 20;
 
-    private KeyBinding scanKey;
+    private KeyBinding scanToggleKey;
+    private KeyBinding clearFlagsKey;
+    private boolean scanning = false;
+    private int tickCounter = 0;
     private Map<String, MobRecord> previous = new HashMap<>();
+    private final Set<Long> flaggedChunks = new HashSet<>();
 
     @Override
     public void onInitializeClient() {
-        scanKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
-                "key.mobhistory.scan", GLFW.GLFW_KEY_K, KeyBinding.Category.MISC));
+        scanToggleKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.mobhistory.toggle_scan", GLFW.GLFW_KEY_K, KeyBinding.Category.MISC));
+        clearFlagsKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.mobhistory.clear_flags", GLFW.GLFW_KEY_J, KeyBinding.Category.MISC));
         previous = loadPrevious();
+        loadFlaggedChunks();
+
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            while (scanKey.wasPressed()) scan(client);
+            while (scanToggleKey.wasPressed()) {
+                scanning = !scanning;
+                tickCounter = 0;
+                if (client.player != null) {
+                    client.player.sendMessage(Text.literal("[Mob History] Auto-scan "
+                            + (scanning ? "ON" : "OFF") + " (K)."), false);
+                }
+            }
+            while (clearFlagsKey.wasPressed()) {
+                flaggedChunks.clear();
+                saveFlaggedChunks();
+                if (client.player != null) {
+                    client.player.sendMessage(Text.literal("[Mob History] Flagged chunk list cleared (J)."), false);
+                }
+            }
+
+            if (!scanning || client.player == null || client.world == null) return;
+            if (++tickCounter >= SCAN_INTERVAL_TICKS) {
+                tickCounter = 0;
+                scan(client);
+            }
         });
     }
 
@@ -71,14 +100,24 @@ public class MobHistoryClient implements ClientModInitializer {
         Set<String> missing = new HashSet<>(previous.keySet());
         missing.removeAll(current.keySet());
 
+        // The first scan after launch is a baseline; only later changes flag chunks.
+        if (!previous.isEmpty()) {
+            for (String uuid : added) {
+                MobRecord record = current.get(uuid);
+                if (record != null) flaggedChunks.add(ChunkPos.toLong(record.chunkX, record.chunkZ));
+            }
+        }
+
         saveSnapshot(current);
+        saveFlaggedChunks();
         appendLog(current, added.size(), missing.size());
         previous = current;
 
-        client.player.sendMessage(Text.literal("[Mob History] Scan saved: " + current.size()
-                + " loaded mobs | new since last scan: " + added.size()
+        client.player.sendMessage(Text.literal("[Mob History] "
+                + current.size() + " loaded mobs | new: " + added.size()
                 + " | no longer loaded: " + missing.size()
-                + ". Changes do not prove a player was here."), false);
+                + " | flagged chunks: " + flaggedChunks.size()
+                + ". Mob changes are not proof of nearby players."), false);
     }
 
     private Map<String, MobRecord> loadPrevious() {
@@ -96,6 +135,31 @@ public class MobHistoryClient implements ClientModInitializer {
         return result;
     }
 
+    private void loadFlaggedChunks() {
+        if (!Files.exists(FLAGGED_FILE)) return;
+        try (Reader reader = Files.newBufferedReader(FLAGGED_FILE)) {
+            JsonArray array = JsonParser.parseReader(reader).getAsJsonArray();
+            for (JsonElement element : array) {
+                if (element.isJsonPrimitive()) flaggedChunks.add(element.getAsLong());
+            }
+        } catch (Exception ignored) {
+            flaggedChunks.clear();
+        }
+    }
+
+    private void saveFlaggedChunks() {
+        try {
+            Files.createDirectories(DATA_DIR);
+            JsonArray array = new JsonArray();
+            for (Long chunk : flaggedChunks) array.add(chunk);
+            try (Writer writer = Files.newBufferedWriter(FLAGGED_FILE)) {
+                GSON.toJson(array, writer);
+            }
+        } catch (IOException exception) {
+            reportSaveError(exception);
+        }
+    }
+
     private void saveSnapshot(Map<String, MobRecord> records) {
         try {
             Files.createDirectories(DATA_DIR);
@@ -105,8 +169,7 @@ public class MobHistoryClient implements ClientModInitializer {
                 GSON.toJson(array, writer);
             }
         } catch (IOException exception) {
-            MinecraftClient.getInstance().player.sendMessage(
-                    Text.literal("[Mob History] Could not save snapshot: " + exception.getMessage()), false);
+            reportSaveError(exception);
         }
     }
 
@@ -118,7 +181,8 @@ public class MobHistoryClient implements ClientModInitializer {
             entry.addProperty("loadedMobCount", records.size());
             entry.addProperty("newSincePreviousScan", added);
             entry.addProperty("notPresentInCurrentScan", missing);
-            entry.addProperty("note", "Loaded-entity differences are not proof of player presence.");
+            entry.addProperty("flaggedChunkCount", flaggedChunks.size());
+            entry.addProperty("note", "Loaded mob changes are not proof of player presence.");
             try (Writer writer = Files.newBufferedWriter(LOG_FILE,
                     java.nio.file.StandardOpenOption.CREATE,
                     java.nio.file.StandardOpenOption.APPEND)) {
@@ -126,8 +190,15 @@ public class MobHistoryClient implements ClientModInitializer {
                 writer.write(System.lineSeparator());
             }
         } catch (IOException exception) {
-            MinecraftClient.getInstance().player.sendMessage(
-                    Text.literal("[Mob History] Could not append log: " + exception.getMessage()), false);
+            reportSaveError(exception);
+        }
+    }
+
+    private void reportSaveError(IOException exception) {
+        MinecraftClient client = MinecraftClient.getInstance();
+        if (client.player != null) {
+            client.player.sendMessage(Text.literal(
+                    "[Mob History] Could not save data: " + exception.getMessage()), false);
         }
     }
 
