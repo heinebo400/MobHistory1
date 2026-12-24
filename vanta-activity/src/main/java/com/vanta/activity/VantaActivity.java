@@ -179,9 +179,9 @@ public class VantaActivity extends Module {
         }
         anomalyChunks.sort(String::compareTo);
         if (anomalyChunks.isEmpty()) {
-            hudLines.add("Mob anomalies: none");
+            hudLines.add("Flagged activity chunks: none (mob threshold " + anomalyMobThreshold.get() + ")");
         } else {
-            hudLines.add("Mob anomalies: " + String.join("; ", anomalyChunks));
+            hudLines.add("FLAGGED ACTIVITY CHUNKS: " + String.join("; ", anomalyChunks));
         }
 
         if (flaggedChunks.isEmpty()) {
@@ -226,9 +226,11 @@ public class VantaActivity extends Module {
 
         if (autoRtp.get()) {
             if (rtpPausedByFlag) {
-                hudLines.add(flaggedChunks.isEmpty()
-                ? "RTP: PAUSED (mob activity anomaly)"
-                : "RTP: PAUSED (player chunk flagged)");
+                if (!flaggedChunks.isEmpty()) {
+                    hudLines.add("RTP: PAUSED - loaded player in chunk " + String.join("; ", flaggedChunks));
+                } else {
+                    hudLines.add("RTP: PAUSED - mob anomaly in chunk " + String.join("; ", anomalyChunks));
+                }
             } else {
                 int remainingSeconds = Math.max(0, (rtpInterval.get() * 20 - rtpTicks + 19) / 20);
                 int minutes = remainingSeconds / 60;
