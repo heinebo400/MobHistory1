@@ -117,18 +117,22 @@ public class VantaActivity extends Module {
         List<MobEntry> found = new ArrayList<>();
         flaggedChunks.clear();
 
-        for (Entity entity : mc.level.entitiesForRendering()) {
-            if (entity == mc.player) continue;
-            double distanceSquared = mc.player.distanceToSqr(entity);
+        // Use the world's player list for player flags rather than the render-entity iterator.
+        for (Player player : mc.level.players()) {
+            if (player == mc.player || !player.isAlive()) continue;
+            double distanceSquared = mc.player.distanceToSqr(player);
             if (distanceSquared > radiusSquared) continue;
 
-            if (entity instanceof Player player && player.isAlive()) {
-                int chunkX = player.blockPosition().getX() >> 4;
-                int chunkZ = player.blockPosition().getZ() >> 4;
-                flaggedChunks.add(chunkX + ", " + chunkZ);
-            }
+            int chunkX = player.blockPosition().getX() >> 4;
+            int chunkZ = player.blockPosition().getZ() >> 4;
+            flaggedChunks.add(chunkX + ", " + chunkZ);
+        }
 
+        for (Entity entity : mc.level.entitiesForRendering()) {
             if (!(entity instanceof Mob mob) || !mob.isAlive()) continue;
+
+            double distanceSquared = mc.player.distanceToSqr(mob);
+            if (distanceSquared > radiusSquared) continue;
 
             found.add(new MobEntry(
                 BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString(),
