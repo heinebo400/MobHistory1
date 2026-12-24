@@ -191,7 +191,14 @@ public class VantaActivity extends Module {
         }
 
         if (autoRtp.get()) {
-            hudLines.add(rtpPausedByFlag ? "Auto RTP: PAUSED (player chunk flagged)" : "Auto RTP: active");
+            if (rtpPausedByFlag) {
+                hudLines.add("RTP: PAUSED (player chunk flagged)");
+            } else {
+                int remainingSeconds = Math.max(0, (rtpInterval.get() * 20 - rtpTicks + 19) / 20);
+                int minutes = remainingSeconds / 60;
+                int seconds = remainingSeconds % 60;
+                hudLines.add(String.format(Locale.ROOT, "RTP in: %02d:%02d", minutes, seconds));
+            }
         }
     }
 
