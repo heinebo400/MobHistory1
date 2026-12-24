@@ -5,15 +5,19 @@ import meteordevelopment.meteorclient.settings.BoolSetting;
 import meteordevelopment.meteorclient.settings.IntSetting;
 import meteordevelopment.meteorclient.settings.Setting;
 import meteordevelopment.meteorclient.settings.SettingGroup;
+import meteordevelopment.meteorclient.settings.StringSetting;
 import meteordevelopment.meteorclient.systems.modules.Module;
 import meteordevelopment.orbit.EventHandler;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.player.Player;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.Locale;
 
 public class VantaActivity extends Module {
@@ -51,12 +55,38 @@ public class VantaActivity extends Module {
         .build()
     );
 
+    private final Setting<Boolean> autoRtp = sgGeneral.add(new BoolSetting.Builder()
+        .name("auto-rtp")
+        .description("Periodically sends RTP until another player is present in a nearby client-loaded chunk.")
+        .defaultValue(false)
+        .build()
+    );
+
+    private final Setting<String> rtpCommand = sgGeneral.add(new StringSetting.Builder()
+        .name("rtp-command")
+        .description("Server RTP command without the leading slash.")
+        .defaultValue("rtp")
+        .build()
+    );
+
+    private final Setting<Integer> rtpInterval = sgGeneral.add(new IntSetting.Builder()
+        .name("rtp-interval-seconds")
+        .description("Minimum time between RTP command attempts.")
+        .defaultValue(30)
+        .range(5, 300)
+        .sliderRange(5, 120)
+        .build()
+    );
+
     private final List<String> hudLines = new ArrayList<>();
+    private final Set<String> flaggedChunks = new LinkedHashSet<>();
+    private int rtpTicks;
+    private boolean rtpPausedByFlag;
     private int nearbyMobCount;
     private int tickDelay;
 
     public VantaActivity() {
-        super(VantaAddon.CATEGORY, "vanta-activity", "Lists client-loaded mobs within a configurable radius. It does not detect or locate players.");
+        super(VantaAddon.CATEGORY, "vanta-activity", "Lists loaded mobs and flags chunks containing other loaded players. Unloaded chunks cannot be checked.");
     }
 
     @Override
@@ -64,6 +94,9 @@ public class VantaActivity extends Module {
         tickDelay = 0;
         nearbyMobCount = 0;
         hudLines.clear();
+        flaggedChunks.clear();
+        rtpTicks = 0;
+        rtpPausedByFlag = false;
     }
 
     @EventHandler
@@ -71,6 +104,8 @@ public class VantaActivity extends Module {
         if (mc.level == null || mc.player == null) {
             nearbyMobCount = 0;
             hudLines.clear();
+            flaggedChunks.clear();
+            rtpTicks = 0;
             return;
         }
 
@@ -80,12 +115,20 @@ public class VantaActivity extends Module {
         double radius = rangeChunks.get() * 16.0;
         double radiusSquared = radius * radius;
         List<MobEntry> found = new ArrayList<>();
+        flaggedChunks.clear();
 
         for (Entity entity : mc.level.entitiesForRendering()) {
-            if (!(entity instanceof Mob mob) || !mob.isAlive()) continue;
-
-            double distanceSquared = mc.player.distanceToSqr(mob);
+            if (entity == mc.player) continue;
+            double distanceSquared = mc.player.distanceToSqr(entity);
             if (distanceSquared > radiusSquared) continue;
+
+            if (entity instanceof Player player && player.isAlive()) {
+                int chunkX = player.blockPosition().getX() >> 4;
+                int chunkZ = player.blockPosition().getZ() >> 4;
+                flaggedChunks.add(chunkX + ", " + chunkZ);
+            }
+
+            if (!(entity instanceof Mob mob) || !mob.isAlive()) continue;
 
             found.add(new MobEntry(
                 BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString(),
@@ -103,7 +146,11 @@ public class VantaActivity extends Module {
         hudLines.clear();
 
         hudLines.add("Loaded mobs: " + nearbyMobCount + " | Range: " + rangeChunks.get() + " chunks");
-        hudLines.add("Client-loaded entities only; not player detection.");
+        if (flaggedChunks.isEmpty()) {
+            hudLines.add("Player flags: none in loaded chunks");
+        } else {
+            hudLines.add("Player-present chunks: " + String.join("; ", flaggedChunks));
+        }
 
         int limit = Math.min(maxEntries.get(), found.size());
         for (int i = 0; i < limit; i++) {
@@ -119,6 +166,29 @@ public class VantaActivity extends Module {
         }
 
         if (found.isEmpty()) hudLines.add("No loaded mobs in range.");
+
+        // A flag means another player entity is actually present in a loaded client chunk.
+        if (!flaggedChunks.isEmpty()) {
+            rtpPausedByFlag = true;
+            rtpTicks = 0;
+        } else {
+            rtpPausedByFlag = false;
+            if (autoRtp.get()) {
+                rtpTicks += 5;
+                if (rtpTicks >= rtpInterval.get() * 20) {
+                    String command = rtpCommand.get().trim();
+                    while (command.startsWith("/")) command = command.substring(1);
+                    if (!command.isEmpty()) mc.player.connection.sendCommand(command);
+                    rtpTicks = 0;
+                }
+            } else {
+                rtpTicks = 0;
+            }
+        }
+
+        if (autoRtp.get()) {
+            hudLines.add(rtpPausedByFlag ? "Auto RTP: PAUSED (player chunk flagged)" : "Auto RTP: active");
+        }
     }
 
     public int getNearbyMobCount() {
