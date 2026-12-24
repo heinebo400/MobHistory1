@@ -1,0 +1,35 @@
+plugins {
+    id 'fabric-loom' version '1.14-SNAPSHOT'
+}
+
+group = 'com.vanta'
+version = '1.0.0'
+
+base {
+    archivesName = 'vanta-activity'
+}
+
+repositories {
+    maven { url = 'https://maven.meteordev.org/releases' }
+    maven { url = 'https://maven.meteordev.org/snapshots' }
+    mavenCentral()
+}
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21.11'
+    modImplementation 'net.fabricmc:fabric-loader:0.18.4'
+    implementation 'meteordevelopment:meteor-client:1.21.11-SNAPSHOT'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.version
+    }
+}

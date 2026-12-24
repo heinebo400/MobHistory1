@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "vanta-activity",
+  "version": "${version}",
+  "name": "Vanta Activity",
+  "description": "A Meteor diagnostic addon that lists loaded mobs within a configurable radius.",
+  "authors": ["Vanta Activity"],
+  "environment": "client",
+  "entrypoints": {
+    "meteor": ["com.vanta.activity.VantaAddon"]
+  },
+  "custom": {
+    "meteor-client:color": "75, 170, 255"
+  },
+  "depends": {
+    "java": ">=21",
+    "minecraft": "~1.21.11",
+    "meteor-client": "*"
+  }
+}
