@@ -65,7 +65,7 @@ public class MobHistoryClient implements ClientModInitializer {
         previous = loadPrevious();
         loadFlaggedChunks();
 
-        WorldRenderEvents.BEFORE_DEBUG_RENDER.register(context -> renderFlaggedChunks());
+        WorldRenderEvents.BEFORE_DEBUG_RENDER.register(this::renderFlaggedChunks);
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (scanToggleKey.wasPressed()) {
@@ -99,29 +99,24 @@ public class MobHistoryClient implements ClientModInitializer {
         });
     }
 
-    private void renderFlaggedChunks() {
+    private void renderFlaggedChunks(net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext context) {
         MinecraftClient client = MinecraftClient.getInstance();
         if (!outlinesVisible || client.player == null || client.world == null || flaggedChunks.isEmpty()) return;
 
         var cameraPos = client.gameRenderer.getCamera().getPos();
-        var matrices = client.getEntityRenderDispatcher().getRotation();
-        // Render a vertical outline for each flagged chunk, relative to the active camera.
-        var stack = client.getBufferBuilders().getEntityVertexConsumers();
-        VertexConsumer lines = stack.getBuffer(RenderLayer.getLines());
-        var matrixStack = new net.minecraft.client.util.math.MatrixStack();
-        matrixStack.multiplyPositionMatrix(client.gameRenderer.getBasicProjectionMatrix(client.options.getFov().getValue()));
+        var matrices = context.matrices();
+        VertexConsumer lines = context.consumers().getBuffer(RenderLayer.getLines());
         int minY = client.world.getBottomY();
         int maxY = client.world.getTopY();
 
         for (long packed : flaggedChunks) {
             ChunkPos pos = new ChunkPos(packed);
             Box box = new Box(0, 0, 0, 16, maxY - minY, 16);
-            matrixStack.push();
-            matrixStack.translate(pos.getStartX() - cameraPos.x, minY - cameraPos.y, pos.getStartZ() - cameraPos.z);
-            VertexRendering.drawOutline(matrixStack, lines, VoxelShapes.cuboid(box), 0, 0, 0, 0xFFFFAA00, 2.0f);
-            matrixStack.pop();
+            matrices.push();
+            matrices.translate(pos.getStartX() - cameraPos.x, minY - cameraPos.y, pos.getStartZ() - cameraPos.z);
+            VertexRendering.drawOutline(matrices, lines, VoxelShapes.cuboid(box), 0, 0, 0, 0xFFFFAA00, 2.0f);
+            matrices.pop();
         }
-        stack.draw();
     }
 
     private void scan(MinecraftClient client) {
