@@ -8,6 +8,7 @@ import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 
 import java.util.List;
+import java.util.ArrayList;
 
 public class VantaActivityHud extends HudElement {
     public static final HudElementInfo<VantaActivityHud> INFO = new HudElementInfo<>(
@@ -55,6 +56,12 @@ public class VantaActivityHud extends HudElement {
         }
 
         List<String> lines = module.getHudLines();
+        VantaIdScanner scanner = Modules.get().get(VantaIdScanner.class);
+        if (scanner != null && scanner.isActive()) {
+            List<String> combined = new ArrayList<>(lines);
+            combined.addAll(scanner.getHudLines());
+            lines = combined;
+        }
         for (int i = 0; i < lines.size(); i++) {
             renderer.text(lines.get(i), x + 6, drawY, i < 2 ? MUTED : TEXT, true);
             drawY += renderer.textHeight(true) + 2;
