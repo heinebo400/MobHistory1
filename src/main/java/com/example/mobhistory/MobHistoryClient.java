@@ -105,7 +105,13 @@ public class MobHistoryClient implements ClientModInitializer {
 
         var cameraPos = client.gameRenderer.getCamera().getCameraPos();
         var matrices = context.matrices();
-        VertexConsumer lines = context.consumers().getBuffer(RenderLayers.lines());
+        var consumers = context.consumers();
+
+        // Some render passes do not provide a vertex consumer provider.
+        // Skip this frame rather than crashing the client.
+        if (matrices == null || consumers == null) return;
+
+        VertexConsumer lines = consumers.getBuffer(RenderLayers.lines());
         int minY = client.world.getBottomY();
         int maxY = minY + client.world.getHeight();
 
