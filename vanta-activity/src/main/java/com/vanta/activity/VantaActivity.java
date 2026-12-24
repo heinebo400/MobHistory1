@@ -245,7 +245,7 @@ public class VantaActivity extends Module {
                 int remainingSeconds = Math.max(0, (rtpInterval.get() * 20 - rtpTicks + 19) / 20);
                 int minutes = remainingSeconds / 60;
                 int seconds = remainingSeconds % 60;
-                hudLines.add(String.format(Locale.ROOT, "RTP in: %02d:%02d", minutes, seconds));
+                hudLines.add(String.format(Locale.ROOT, "NEXT RTP ATTEMPT IN: %02d:%02d", minutes, seconds));
             }
         }
     }
