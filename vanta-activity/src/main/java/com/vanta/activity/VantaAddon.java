@@ -13,6 +13,7 @@ public class VantaAddon extends MeteorAddon {
     @Override
     public void onInitialize() {
         Modules.get().add(new VantaActivity());
+        Modules.get().add(new VantaIdScanner());
         Hud.get().register(VantaActivityHud.INFO);
     }
 
