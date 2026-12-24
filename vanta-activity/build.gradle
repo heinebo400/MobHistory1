@@ -19,7 +19,7 @@ dependencies {
     minecraft 'com.mojang:minecraft:1.21.11'
     mappings loom.officialMojangMappings()
     modImplementation 'net.fabricmc:fabric-loader:0.18.4'
-    implementation 'meteordevelopment:meteor-client:1.21.11-SNAPSHOT'
+    modImplementation 'meteordevelopment:meteor-client:1.21.11-SNAPSHOT'
 }
 
 java {
